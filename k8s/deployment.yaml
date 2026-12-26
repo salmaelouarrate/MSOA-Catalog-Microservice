@@ -1,4 +1,4 @@
-﻿apiVersion: apps/v1
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: catalog-deployment
@@ -23,8 +23,9 @@ spec:
               name: http
           resources:
             requests:
-              cpu: "100m"
+              cpu: "200m"
               memory: "128Mi"
             limits:
               cpu: "500m"
               memory: "512Mi"
+
