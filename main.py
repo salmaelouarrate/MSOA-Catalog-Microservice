@@ -3,7 +3,8 @@ import os
 import psycopg
 from psycopg.rows import dict_row
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends
+from jwt_guard import require_role, require_supplier_scope
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -148,8 +149,14 @@ def publish_event(event_type: str, product: dict):
 # CREATE PRODUCT
 # =========================
 
-@app.post("/products", status_code=201)
-def create_product(request: ProductCreate):
+@app.post(
+    "/products",
+    status_code=201
+)
+def create_product(
+    request: ProductCreate,
+    claims: dict = Depends(require_supplier_scope("catalog:products:create"))
+):
     connection = get_connection()
 
     try:
@@ -158,10 +165,10 @@ def create_product(request: ProductCreate):
                 cursor.execute(
                     """
                     INSERT INTO products
-                    (name, category, price, image, description, currency)
-                    VALUES (%s, %s, %s, %s, %s, %s)
+                    (name, category, price, image, description, currency, supplier_id)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
                     RETURNING id, name, category, price,
-                              image, description, currency
+                              image, description, currency, supplier_id
                     """,
                     (
                         request.name,
@@ -169,7 +176,8 @@ def create_product(request: ProductCreate):
                         request.price,
                         request.image,
                         request.description,
-                        request.currency
+                        request.currency,
+                        claims.get("supplier_id")
                     )
                 )
                 product = cursor.fetchone()
@@ -243,7 +251,11 @@ def get_product_by_id(product_id: int):
 # =========================
 
 @app.put("/products/{product_id}")
-def update_product(product_id: int, request: ProductUpdate):
+def update_product(
+    product_id: int,
+    request: ProductUpdate,
+    claims: dict = Depends(require_supplier_scope("catalog:products:update"))
+):
     connection = get_connection()
 
     try:
@@ -259,8 +271,9 @@ def update_product(product_id: int, request: ProductUpdate):
                         description = %s,
                         currency = %s
                     WHERE id = %s
+                      AND (%s = 'ADMIN' OR supplier_id = %s)
                     RETURNING id, name, category, price,
-                              image, description, currency
+                              image, description, currency, supplier_id
                     """,
                     (
                         request.name,
@@ -269,7 +282,9 @@ def update_product(product_id: int, request: ProductUpdate):
                         request.image,
                         request.description,
                         request.currency,
-                        product_id
+                        product_id,
+                        claims.get("role"),
+                        claims.get("supplier_id")
                     )
                 )
                 product = cursor.fetchone()
@@ -277,7 +292,7 @@ def update_product(product_id: int, request: ProductUpdate):
                 if product is None:
                     raise HTTPException(
                         status_code=404,
-                        detail="Product not found"
+                        detail="Product not found or not owned by this supplier"
                     )
     finally:
         connection.close()
@@ -295,7 +310,10 @@ def update_product(product_id: int, request: ProductUpdate):
 # DELETE PRODUCT
 # =========================
 
-@app.delete("/products/{product_id}")
+@app.delete(
+    "/products/{product_id}",
+    dependencies=[Depends(require_role("ADMIN"))]
+)
 def delete_product(product_id: int):
     connection = get_connection()
 
@@ -468,7 +486,10 @@ def validate_product_for_saga(
 # Read only from Read Model DB
 # =========================
 
-@app.get("/api/dashboard/catalog")
+@app.get(
+    "/api/dashboard/catalog",
+    dependencies=[Depends(require_role("ADMIN"))]
+)
 def get_catalog_dashboard():
     connection = get_read_connection()
 
@@ -525,3 +546,5 @@ def get_catalog_dashboard():
 
     finally:
         connection.close()
+
+

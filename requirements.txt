@@ -2,3 +2,4 @@
 uvicorn[standard]
 psycopg[binary]
 kafka-python
+PyJWT[crypto]

@@ -7,3 +7,5 @@ venv/
 *.db
 *backup*
 .pytest_cache/
+
+*.pem
